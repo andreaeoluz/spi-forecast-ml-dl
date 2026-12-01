@@ -1,60 +1,57 @@
 # Satellite-Based SPI Forecasting with Machine and Deep Learning
 
-Code and results for the paper **"Satellite-Based Drought Forecasting Across Multiple Horizons: A Comparative Analysis of Machine and Deep Learning"**.
+Code, data and results for the manuscript
 
-The framework compares a ConvLSTM3D with Random Forest and XGBoost for forecasting SPI-3 at a target instant `Q` months after a `P`-month input window, in two hydroclimatically distinct areas of Brazil (Amazon and Pantanal), using CHIRPS precipitation.
+> **Satellite-Based Drought Forecasting Across Multiple Horizons: A Comparative Analysis of Machine and Deep Learning**
+> Andréa Eliza de Oliveira Luz, Felipe Nascimento Souza, Fellipe Mira Chaves and Rogério Galante Negri
+> São Paulo State University (Unesp), Institute of Science and Technology, and Graduate Program in Natural Disasters (Unesp/Cemaden)
 
----
-
-## Related repositories
-
-| Repository | Paper |
-|---|---|
-| [drought_forecast_binary](https://github.com/andreaeoluz/drought_forecast_binary) | Binary rare-drought forecasting with TL |
-| [spi-forecast-continuous](https://github.com/andreaeoluz/spi-forecast-continuous) | Continuous SPI forecasting with TL |
-| [drought-datasets](https://github.com/andreaeoluz/drought-datasets) | The two datasets used by the TL frameworks |
-| [spi-forecast-ml-dl](https://github.com/andreaeoluz/spi-forecast-ml-dl) (this one) | ML vs. DL comparison for SPI forecasting |
+The study compares Random Forest (RF), XGBoost and a deliberately simple ConvLSTM3D for forecasting the 3-month Standardized Precipitation Index (SPI-3) `Q` months after a `P`-month input window, in two hydroclimatically distinct areas of Brazil: Cáceres (Area 1, Pantanal) and Itamarati (Area 2, Amazon), using monthly CHIRPS precipitation from 1994 to 2025.
 
 ---
 
 ## Method in brief
 
-- **Data.** Monthly CHIRPS precipitation (1994–2025) for Area 1 and Area 2, exported per pixel from Google Earth Engine.
-- **Inputs.** Precipitation, SPI-3 and ΔSPI over the `P`-month window. SPI is fitted on the training period only.
-- **Split.** Training up to 2018, validation 2019–2024, test 2025 (`config.TRAIN_END_YEAR`, `config.REF_DATE`).
-- **Models.** ConvLSTM3D (attention-free, last observed SPI + predicted change), Random Forest and XGBoost on per-pixel flattened windows. All three are tuned by random search on validation WI and predict the single target instant directly.
-- **Grid.** P ∈ {3, 6, 9, 12} × Q ∈ {1, 3, 6, 9, 12} × 3 models × 2 areas.
-- **Metrics.** Willmott's index of agreement (WI), RMSE and MAE, computed over valid pixels only.
+| Component | Setting |
+|---|---|
+| Data | Monthly CHIRPS precipitation per pixel, 1994–2025, exported with Google Earth Engine |
+| Inputs | Precipitation, SPI-3 and its one-step change ΔSPI-3 over the `P`-month window (3 channels) |
+| Split | Training 1994–2018, validation 2019–2024, test 2025. The SPI Gamma fit uses the training period only, and validation and test SPI are computed incrementally (no leakage) |
+| ConvLSTM3D | Stacked ConvLSTM3D cells with batch normalization, sequence-to-one encoder without attention, residual refinement and convolutional head; it predicts the Q-step SPI change, added to the last observed SPI (persistence anchor); Smooth L1 loss (β = 0.5) |
+| RF and XGBoost | Per-pixel windows flattened into 3 × P features, on 10% of the pixels sampled once and shared by all partitions |
+| Tuning | Randomized search with the WI as criterion: five-fold time-series cross-validation for RF and XGBoost, six candidates on a chronological split for ConvLSTM3D |
+| Grid | `P ∈ {3, 6, 9, 12}` × `Q ∈ {1, 3, 6, 9, 12}` × 3 models × 2 areas; each model predicts its single target month directly |
+| Metrics | Willmott index of agreement (WI), RMSE and MAE over valid pixels |
+
+All defaults are in `config.py` and correspond to the configuration reported in the manuscript.
 
 ---
 
 ## Repository structure
 
 ```
-├── main.py                 # Full experiment grid for one area (ConvLSTM3D + RF + XGBoost, all P x Q)
-├── config.py               # Paths, split dates, search spaces and hyperparameters
-├── utils_data.py           # Data loading, SPI (Gamma fit on training), split indices, caching
-├── dataset.py              # Spatiotemporal windows (SPIDataset)
-├── data_preparation.py     # Flattened feature matrices for RF/XGBoost
-├── model_convlstm3d.py     # ConvLSTM3D
-├── model_classic.py        # Random Forest and XGBoost search, training and evaluation
-├── train_model.py          # ConvLSTM3D training (masked loss) and random search
-├── metrics.py              # WI, RMSE, MAE (mask-aware)
-├── plots.py                # Shared figure style and training curves
-├── visualization_spi.py    # Per-run prediction maps and GeoTIFFs (called by main.py)
-├── generate_heatmaps.py    # WI heatmaps (P x Q) per model and area
-├── generate_panel.py       # Prediction panel for all horizons (observed, RF, XGBoost, ConvLSTM3D)
+├── main.py                       # Full experiment grid for one area (ConvLSTM3D, RF and XGBoost, all P x Q)
+├── config.py                     # Area selection, split dates, search spaces and hyperparameters
+├── utils_data.py                 # Data loading, leakage-free SPI, split indices, caching
+├── dataset.py                    # Spatiotemporal windows (SPIDataset)
+├── data_preparation.py           # Flattened feature matrices for RF and XGBoost
+├── model_convlstm3d.py           # ConvLSTM3D
+├── model_classic.py              # RF and XGBoost search, training and evaluation
+├── train_model.py                # ConvLSTM3D training (masked Smooth L1) and random search
+├── metrics.py                    # WI, RMSE and MAE (mask-aware)
+├── plots.py                      # Training curves (called during training)
+├── visualization_spi.py          # Per-run prediction maps and GeoTIFFs (called by main.py)
+├── data_acquisition/
+│   └── export_chirps_gee.ipynb   # Export of the monthly CHIRPS precipitation per pixel (Google Earth Engine)
 ├── data/
-│   ├── export_data.ipynb   # CHIRPS export per area (Google Earth Engine)
-│   ├── pr_Area1.xlsx       # Monthly precipitation, Area 1
-│   └── pr_Area2.xlsx       # Monthly precipitation, Area 2
-└── notebook/
-    └── export_CHIRPS.ipynb # CHIRPS extraction for a new area or period
+│   ├── pr_Area1.xlsx             # Monthly precipitation per pixel, Area 1
+│   └── pr_Area2.xlsx             # Monthly precipitation per pixel, Area 2
+└── EXPERIMENTS_AREA1/metrics/, EXPERIMENTS_AREA2/metrics/   # Results reported in the manuscript
 ```
 
 ---
 
-## Installation and data
+## Installation
 
 ```bash
 git clone https://github.com/andreaeoluz/spi-forecast-ml-dl.git
@@ -64,51 +61,63 @@ source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Python 3.9+; a CUDA GPU is recommended for the ConvLSTM3D. The precipitation of both areas is included in `data/`; the notebooks regenerate it from CHIRPS (a Google Earth Engine account is required).
+Python 3.9 was used. Install the PyTorch build that matches your CUDA driver (see pytorch.org); a GPU is recommended for the ConvLSTM3D. The experiments were run on an NVIDIA RTX 4090 (CUDA 12.4) with 64 GiB of RAM.
 
 ---
 
-## Reproducing the paper
+## Data
 
-The default configuration is the one in the paper (`config.py`). Each area is run separately by setting `DATA_PATH` and `BASE_DIR` in `config.py`:
+The monthly precipitation of both areas is included in `data/` (one row per pixel, one column per month), so the experiments can be run without downloading anything.
 
-| Area | `DATA_PATH` | `BASE_DIR` |
-|---|---|---|
-| Area 1 | `data/pr_Area1.xlsx` | `EXPERIMENTS_AREA1` |
-| Area 2 | `data/pr_Area2.xlsx` | `EXPERIMENTS_AREA2` |
+To regenerate it, run `data_acquisition/export_chirps_gee.ipynb` with your Google Earth Engine project (`initialize_gee(project=...)`). The notebook aggregates daily CHIRPS (`UCSB-CHG/CHIRPS/DAILY`) into monthly totals over the bounding box of the selected area and saves one Excel file; set the coordinates of Area 1 or Area 2 in `main()` and rename the output to `data/pr_Area1.xlsx` or `data/pr_Area2.xlsx`.
+
+---
+
+## Reproducing the experiments
+
+Each area is run separately, selected with the environment variable `SPI_AREA`:
 
 ```bash
-python main.py              # full P x Q grid for the configured area
-python generate_panel.py    # prediction panel (P = 12, Q = 1, 3, 6, 9, 12) for the configured area
-python generate_heatmaps.py # WI heatmaps for both areas
+SPI_AREA=Area1 python main.py    # reads data/pr_Area1.xlsx, writes EXPERIMENTS_AREA1/
+SPI_AREA=Area2 python main.py    # reads data/pr_Area2.xlsx, writes EXPERIMENTS_AREA2/
 ```
 
-`main.py` saves each (P, Q, model) run under `<BASE_DIR>/P{P}_Q{Q}/<model>/` and aggregates all runs into `<BASE_DIR>/metrics/test_results_all_models.xlsx` and `best_params_all_models.xlsx`. Rows with `test_source = "validation_as_test"` (too few test windows for that (P, Q)) are not held-out results.
+For each (P, Q), `main.py` tunes, trains and evaluates the three models and saves them under `EXPERIMENTS_<AREA>/P{P}_Q{Q}/<model>/`. At the end it gathers all runs into `EXPERIMENTS_<AREA>/metrics/test_results_all_models.xlsx` and `best_params_all_models.xlsx`. Rows marked `test_source = "validation_as_test"` (too few test windows for that (P, Q)) are not held-out results.
+
+Seeds are fixed in `config.py`, but results can differ slightly across hardware and library versions because of non-deterministic GPU operations.
 
 ---
 
-## Paper figures and tables
-
-| Paper element | Produced by |
-|---|---|
-| Test WI/RMSE/MAE tables per model, area and (P, Q) | `main.py` → `<BASE_DIR>/metrics/test_results_all_models.xlsx` |
-| Selected hyperparameters | `main.py` → `<BASE_DIR>/metrics/best_params_all_models.xlsx` |
-| WI heatmaps (`heatmap_wi_Area{1,2}_{ConvLSTM3D,RF,XGBoost}`) | `generate_heatmaps.py` |
-| Prediction panels (`Panel_AREA1`, `Panel_AREA2`) | `generate_panel.py` |
-
----
-
-## Included results
+## Results included
 
 | File | Content |
 |---|---|
-| `EXPERIMENTS_AREA1/metrics/test_results_all_models.xlsx` | Test metrics for every model and (P, Q), Area 1 |
+| `EXPERIMENTS_AREA1/metrics/test_results_all_models.xlsx` | Test-period WI, RMSE and MAE for every model and (P, Q), Area 1 |
 | `EXPERIMENTS_AREA1/metrics/best_params_all_models.xlsx` | Selected hyperparameters, Area 1 |
-| `EXPERIMENTS_AREA2/metrics/test_results_all_models.xlsx` | Test metrics for every model and (P, Q), Area 2 |
+| `EXPERIMENTS_AREA2/metrics/test_results_all_models.xlsx` | Test-period WI, RMSE and MAE for every model and (P, Q), Area 2 |
 | `EXPERIMENTS_AREA2/metrics/best_params_all_models.xlsx` | Selected hyperparameters, Area 2 |
 
 ---
 
+## Related repositories
+
+| Repository | Content |
+|---|---|
+| [spi-forecast-continuous](https://github.com/andreaeoluz/spi-forecast-continuous) | Continuous SPI forecasting with ConvLSTM representation learning |
+| [drought_forecast_binary](https://github.com/andreaeoluz/drought_forecast_binary) | Binary forecasting of rare drought events |
+| [drought-datasets](https://github.com/andreaeoluz/drought-datasets) | Datasets for drought forecasting in Brazil |
+| [review_droughtDL](https://github.com/andreaeoluz/review_droughtDL) | Systematic review of deep learning for drought |
+
+---
+
+## Citation
+
+The citation will be added when the manuscript is published.
+
+## Acknowledgments
+
+This research was supported by the São Paulo Research Foundation (FAPESP) and the National Council for Scientific and Technological Development (CNPq).
+
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

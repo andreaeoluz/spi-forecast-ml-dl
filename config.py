@@ -1,13 +1,21 @@
 # config.py - Centralized configuration for drought forecasting experiments
 
+import os
+
 import torch
 from pathlib import Path
 
 # ============================================================================
 # PATH CONFIGURATION
 # ============================================================================
-BASE_DIR = Path("EXPERIMENTS")
-DATA_PATH = "data/pr_Area1.xlsx"
+# Study area, set with the environment variable SPI_AREA ("Area1" or "Area2").
+# Each area reads data/pr_<area>.xlsx and writes to EXPERIMENTS_<AREA>/.
+# Without SPI_AREA, Area 1 is read and results go to EXPERIMENTS/.
+AREA = os.environ.get("SPI_AREA")
+if AREA not in (None, "Area1", "Area2"):
+    raise ValueError(f"SPI_AREA must be 'Area1' or 'Area2', got {AREA!r}")
+BASE_DIR = Path(f"EXPERIMENTS_{AREA.upper()}") if AREA else Path("EXPERIMENTS")
+DATA_PATH = f"data/pr_{AREA}.xlsx" if AREA else "data/pr_Area1.xlsx"
 
 METRICS_DIR = BASE_DIR / "metrics"
 CURVES_DIR = BASE_DIR / "curves"
